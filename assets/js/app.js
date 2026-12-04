@@ -42,10 +42,16 @@ const elements = {
   closePlaylist: document.getElementById("closePlaylist"),
   downloadZip: document.getElementById("downloadZipBtn"),
   downloadZipLabel: document.getElementById("downloadZipLabel"),
-   downloadProgress: document.getElementById("downloadProgress"),
-   downloadProgressText: document.getElementById("downloadProgressText"),
-   downloadProgressStats: document.getElementById("downloadProgressStats"),
-   downloadProgressFill: document.getElementById("downloadProgressFill"),
+  downloadCenter: document.getElementById("downloadCenter"),
+  downloadCenterTitle: document.getElementById("downloadCenterTitle"),
+  downloadCenterSubtitle: document.getElementById("downloadCenterSubtitle"),
+  downloadCenterCollapse: document.getElementById("downloadCenterCollapse"),
+  downloadCancel: document.getElementById("downloadCancelBtn"),
+  downloadCurrentList: document.getElementById("downloadCurrentList"),
+  downloadProgress: document.getElementById("downloadProgress"),
+  downloadProgressText: document.getElementById("downloadProgressText"),
+  downloadProgressStats: document.getElementById("downloadProgressStats"),
+  downloadProgressFill: document.getElementById("downloadProgressFill"),
    selectVisibleTracks: document.getElementById("selectVisibleTracksBtn"),
    selectedTrackCount: document.getElementById("selectedTrackCount"),
    downloadSelected: document.getElementById("downloadSelectedBtn"),
@@ -335,6 +341,9 @@ let zipDownloadActive = false;
 let zipDownloadToken = 0;
 const activeDownloadControllers = new Set();
 let zipDownloadController = null;
+let downloadCenterTimer = null;
+const downloadActiveTrackNames = new Set();
+let downloadLastUiUpdate = 0;
 const selectedTrackKeys = new Set();
 let audioReady = false;
 let audioContext = null;
@@ -941,18 +950,46 @@ function buildZipArchive(entries) {
   return new Blob([...localParts, ...centralParts, end], { type: "application/zip" });
 }
 
-async function fetchZipTrack(track, signal) {
+async function fetchZipTrack(track, signal, onProgress = null) {
   const sources = [...new Set([track.url, track.fallbackUrl].filter(Boolean))];
   let lastError = null;
   for (const source of sources) {
     try {
       const response = await fetch(source, { mode: "cors", credentials: "omit", cache: "force-cache", signal: signal || AbortSignal.timeout(300000) });
       if (!response.ok) throw new Error("HTTP " + response.status);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (!bytes.length) throw new Error("пустой файл");
+      if (!response.body || !response.body.getReader) {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!bytes.length) throw new Error("пустой файл");
+        if (onProgress) onProgress(bytes.length);
+        return bytes;
+      }
+      const reader = response.body.getReader();
+      const chunks = [];
+      let length = 0;
+      try {
+        while (true) {
+          const result = await reader.read();
+          if (result.done) break;
+          if (!result.value || !result.value.length) continue;
+          chunks.push(result.value);
+          length += result.value.length;
+          if (onProgress) onProgress(result.value.length);
+        }
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+      }
+      if (!length) throw new Error("пустой файл");
+      const bytes = new Uint8Array(length);
+      let offset = 0;
+      chunks.forEach(chunk => {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      });
       return bytes;
     } catch (error) {
       lastError = error;
+      if (signal && signal.aborted) throw error;
     }
   }
   throw new Error((track.fileName || track.title) + ": " + (lastError ? lastError.message : "источник недоступен"));
@@ -1068,15 +1105,73 @@ function formatDownloadEta(seconds) {
   return Math.floor(value / 3600) + "ч " + String(Math.floor((value % 3600) / 60)).padStart(2, "0") + "м";
 }
 
+function showDownloadCenter(title, subtitle) {
+  if (downloadCenterTimer) clearTimeout(downloadCenterTimer);
+  downloadCenterTimer = null;
+  elements.downloadCenter.hidden = false;
+  elements.downloadCenter.classList.remove("is-collapsed", "is-complete", "is-error");
+  elements.downloadCenterTitle.textContent = title;
+  elements.downloadCenterSubtitle.textContent = subtitle || "";
+  elements.downloadProgress.hidden = false;
+  elements.downloadCurrentList.hidden = true;
+  elements.downloadCurrentList.textContent = "";
+  elements.downloadProgressText.textContent = "Подготовка загрузки…";
+  elements.downloadProgressStats.textContent = "Ожидаемая скорость —";
+  elements.downloadProgressFill.style.width = "0%";
+  elements.downloadCancel.setAttribute("aria-label", "Отменить загрузку");
+  elements.downloadCancel.title = "Отменить загрузку";
+  elements.downloadCenterCollapse.setAttribute("aria-expanded", "true");
+  elements.downloadCenterCollapse.setAttribute("aria-label", "Свернуть панель загрузки");
+  elements.downloadCenterCollapse.textContent = "−";
+}
+
+function setDownloadCenterResult(state, title, subtitle, hideDelay = 7000) {
+  if (downloadCenterTimer) clearTimeout(downloadCenterTimer);
+  downloadCenterTimer = null;
+  elements.downloadCenter.classList.toggle("is-complete", state === "complete");
+  elements.downloadCenter.classList.toggle("is-error", state === "error");
+  elements.downloadCenterTitle.textContent = title;
+  elements.downloadCenterSubtitle.textContent = subtitle || "";
+  elements.downloadCancel.setAttribute("aria-label", "Скрыть уведомление");
+  elements.downloadCancel.title = "Скрыть уведомление";
+  elements.downloadCenterCollapse.textContent = "−";
+  elements.downloadCenterCollapse.setAttribute("aria-expanded", "true");
+  elements.downloadCenterCollapse.setAttribute("aria-label", "Свернуть панель загрузки");
+  if (hideDelay > 0) {
+    downloadCenterTimer = setTimeout(() => {
+      if (!zipDownloadActive && !activeDownloadControllers.size) elements.downloadCenter.hidden = true;
+    }, hideDelay);
+  }
+}
+
+function updateDownloadCurrentList() {
+  const names = Array.from(downloadActiveTrackNames);
+  elements.downloadCurrentList.hidden = names.length === 0;
+  if (!names.length) {
+    elements.downloadCurrentList.textContent = "";
+    return;
+  }
+  const visible = names.slice(0, 3);
+  elements.downloadCurrentList.textContent = "Сейчас: " + visible.join(" · ") + (names.length > visible.length ? " · ещё " + (names.length - visible.length) : "");
+}
+
 function updateDownloadProgress(completed, total, totalBytes, expectedBytes, startedAt) {
   const elapsed = Math.max(.25, (performance.now() - startedAt) / 1000);
   const speed = totalBytes / elapsed;
   const eta = speed > 0 && expectedBytes > 0 ? Math.max(0, expectedBytes - totalBytes) / speed : NaN;
   const percent = expectedBytes > 0 ? Math.min(100, totalBytes / expectedBytes * 100) : completed / Math.max(1, total) * 100;
   elements.downloadProgress.hidden = false;
-  elements.downloadProgressText.textContent = completed + "/" + total + " · " + formatDownloadBytes(totalBytes) + (expectedBytes > 0 ? " / " + formatDownloadBytes(expectedBytes) : "") + " · " + percent.toFixed(1) + "%";
+  elements.downloadProgressText.textContent = completed + " из " + total + " треков · " + formatDownloadBytes(totalBytes) + (expectedBytes > 0 ? " / " + formatDownloadBytes(expectedBytes) : "") + " · " + percent.toFixed(1) + "%";
   elements.downloadProgressStats.textContent = formatDownloadBytes(speed) + "/с · осталось " + formatDownloadEta(eta);
   elements.downloadProgressFill.style.width = percent.toFixed(1) + "%";
+  updateDownloadCurrentList();
+}
+
+function scheduleDownloadCenterHide(delay = 7000) {
+  if (downloadCenterTimer) clearTimeout(downloadCenterTimer);
+  downloadCenterTimer = setTimeout(() => {
+    if (!zipDownloadActive && !activeDownloadControllers.size) elements.downloadCenter.hidden = true;
+  }, delay);
 }
 
 function triggerBrowserDownload(blob, fileName) {
@@ -1152,13 +1247,16 @@ function cancelActiveDownloads() {
   activeDownloadControllers.forEach(controller => controller.abort());
   activeDownloadControllers.clear();
   if (zipDownloadController) zipDownloadController = null;
+  downloadActiveTrackNames.clear();
   elements.downloadZip.disabled = !viewedAlbum || !viewedAlbum.tracks.length;
   elements.downloadSelected.disabled = getSelectedTrackEntries().length === 0;
   elements.downloadZipLabel.textContent = "Скачать ZIP";
-  elements.downloadProgress.hidden = true;
+  elements.downloadProgress.hidden = false;
   elements.downloadProgressFill.style.width = "0%";
   elements.downloadProgressText.textContent = "Загрузка отменена";
   elements.downloadProgressStats.textContent = "";
+  updateDownloadCurrentList();
+  setDownloadCenterResult("error", "Загрузка отменена", "Передача файлов остановлена.", 5000);
 }
 
 async function downloadAlbumZip(album) {
@@ -1198,10 +1296,13 @@ async function downloadZipItems(title, items) {
   let zipWriter = null;
   let browserDownloadSession = null;
   elements.downloadZipLabel.textContent = "Подготовка…";
+  showDownloadCenter("Подготовка ZIP", suggestedName);
+  elements.downloadCenterSubtitle.textContent = items.length + " треков · загрузка продолжится при переключении альбомов";
   elements.downloadProgress.hidden = false;
   elements.downloadProgressText.textContent = "Подготовка архива · " + items.length + " трек(ов)";
   elements.downloadProgressStats.textContent = "Ожидаемая скорость —";
   elements.downloadProgressFill.style.width = "0%";
+  downloadActiveTrackNames.clear();
   try {
     browserDownloadSession = createBrowserDownloadSession(suggestedName, "application/zip");
     if (browserDownloadSession) {
@@ -1218,20 +1319,31 @@ async function downloadZipItems(title, items) {
         const index = cursor++;
         if (index >= items.length) return;
         const item = items[index];
+        const trackName = item.track.title || item.track.fileName || "Трек";
+        downloadActiveTrackNames.add(trackName);
+        if (token === zipDownloadToken) updateDownloadCurrentList();
         try {
-          const bytes = await fetchZipTrack(item.track, controller.signal);
-          totalBytes += bytes.length;
+          const bytes = await fetchZipTrack(item.track, controller.signal, received => {
+            totalBytes += received;
+            const now = performance.now();
+            if (token === zipDownloadToken && now - downloadLastUiUpdate >= 120) {
+              downloadLastUiUpdate = now;
+              updateDownloadProgress(completed, items.length, totalBytes, expectedBytes, startedAt);
+            }
+          });
           const entry = { name: zipTrackName(item.album, item.track), bytes };
           if (zipWriter) await zipWriter.add(entry);
           else fallbackEntries[index] = entry;
         } catch (error) {
           if (controller.signal.aborted) throw error;
           failures.push(error);
-        }
-        completed++;
-        if (token === zipDownloadToken) {
-          elements.downloadZipLabel.textContent = "Загрузка " + completed + "/" + items.length;
-          updateDownloadProgress(completed, items.length, totalBytes, expectedBytes, startedAt);
+        } finally {
+          downloadActiveTrackNames.delete(trackName);
+          completed++;
+          if (token === zipDownloadToken) {
+            elements.downloadZipLabel.textContent = "Загрузка " + completed + "/" + items.length;
+            updateDownloadProgress(completed, items.length, totalBytes, expectedBytes, startedAt);
+          }
         }
       }
     };
@@ -1244,6 +1356,9 @@ async function downloadZipItems(title, items) {
       const result = await zipWriter.finish();
       writable = null;
       elements.downloadProgressFill.style.width = "100%";
+      elements.downloadProgressText.textContent = items.length + " из " + items.length + " треков · " + formatDownloadBytes(totalBytes) + " · 100%";
+      updateDownloadCurrentList();
+      setDownloadCenterResult("complete", "ZIP готов", suggestedName + " передан в загрузки браузера · " + formatDownloadBytes(result.size));
       showToast("ZIP передан в загрузки браузера: " + suggestedName + " · " + formatDownloadBytes(result.size), "success");
     } else {
       elements.downloadZipLabel.textContent = "Создание ZIP…";
@@ -1251,12 +1366,18 @@ async function downloadZipItems(title, items) {
       const archive = buildZipArchive(fallbackEntries);
       triggerBrowserDownload(archive, suggestedName);
       elements.downloadProgressFill.style.width = "100%";
+      elements.downloadProgressText.textContent = items.length + " из " + items.length + " треков · " + formatDownloadBytes(totalBytes) + " · 100%";
+      updateDownloadCurrentList();
+      setDownloadCenterResult("complete", "ZIP готов", suggestedName + " передан в загрузки браузера · " + formatDownloadBytes(archive.size));
       showToast("ZIP передан в загрузки браузера: " + suggestedName + " · " + formatDownloadBytes(archive.size), "success");
     }
   } catch (error) {
     if (zipWriter) await zipWriter.abort();
     else if (writable) await writable.abort().catch(() => {});
-    if (error && error.name !== "AbortError") showToast(error.message || "Не удалось сохранить ZIP-архив.", "error");
+    if (error && error.name !== "AbortError") {
+      setDownloadCenterResult("error", "Ошибка загрузки", error.message || "Не удалось сохранить ZIP-архив.", 10000);
+      showToast(error.message || "Не удалось сохранить ZIP-архив.", "error");
+    }
   } finally {
     activeDownloadControllers.delete(controller);
     if (zipDownloadController === controller) zipDownloadController = null;
@@ -1265,7 +1386,11 @@ async function downloadZipItems(title, items) {
       elements.downloadZip.disabled = !viewedAlbum || !viewedAlbum.tracks.length;
       elements.downloadZipLabel.textContent = "Скачать ZIP";
       updateTrackSelectionUI();
-      elements.downloadProgress.hidden = true;
+      if (elements.downloadCenter && !elements.downloadCenter.classList.contains("is-error")) {
+        elements.downloadCancel.setAttribute("aria-label", "Скрыть уведомление");
+        elements.downloadCancel.title = "Скрыть уведомление";
+      }
+      scheduleDownloadCenterHide(elements.downloadCenter.classList.contains("is-error") ? 10000 : 7000);
     }
   }
 }
@@ -2084,7 +2209,6 @@ function setAmbientBackground(url, album = null) {
 
 function openAlbum(album) {
   if (!album) return;
-  if (viewedAlbum && viewedAlbum !== album) cancelActiveDownloads();
   viewedAlbum = album;
   elements.playlistSearch.value = "";
   const activeTrack = currentAlbum && currentTrackIndex >= 0 ? currentAlbum.tracks[currentTrackIndex] : null;
@@ -2110,7 +2234,6 @@ function openAlbum(album) {
 }
 
 function closeAlbum() {
-  cancelActiveDownloads();
   elements.overlay.classList.remove("open");
   elements.overlay.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
@@ -2935,6 +3058,20 @@ elements.globalTrackResults.addEventListener("click", event => {
 elements.playlistSearch.addEventListener("input", renderTrackList);
 elements.emptyRetry.addEventListener("click", () => loadLibrary(true));
 elements.closePlaylist.addEventListener("click", closeAlbum);
+elements.downloadCenterCollapse.addEventListener("click", () => {
+  const collapsed = elements.downloadCenter.classList.toggle("is-collapsed");
+  elements.downloadCenterCollapse.setAttribute("aria-expanded", String(!collapsed));
+  elements.downloadCenterCollapse.setAttribute("aria-label", collapsed ? "Развернуть панель загрузки" : "Свернуть панель загрузки");
+  elements.downloadCenterCollapse.textContent = collapsed ? "+" : "−";
+});
+elements.downloadCancel.addEventListener("click", () => {
+  if (zipDownloadActive || activeDownloadControllers.size) cancelActiveDownloads();
+  else {
+    if (downloadCenterTimer) clearTimeout(downloadCenterTimer);
+    downloadCenterTimer = null;
+    elements.downloadCenter.hidden = true;
+  }
+});
 elements.downloadZip.addEventListener("click", () => {
   if (viewedAlbum) downloadAlbumZip(viewedAlbum, false);
 });
