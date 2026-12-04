@@ -1146,13 +1146,9 @@ function setDownloadCenterResult(state, title, subtitle, hideDelay = 7000) {
 
 function updateDownloadCurrentList() {
   const names = Array.from(downloadActiveTrackNames);
-  elements.downloadCurrentList.hidden = names.length === 0;
-  if (!names.length) {
-    elements.downloadCurrentList.textContent = "";
-    return;
-  }
-  const visible = names.slice(0, 3);
-  elements.downloadCurrentList.textContent = "Сейчас: " + visible.join(" · ") + (names.length > visible.length ? " · ещё " + (names.length - visible.length) : "");
+  const current = names[names.length - 1] || "";
+  elements.downloadCurrentList.hidden = !current;
+  elements.downloadCurrentList.textContent = current ? "Сейчас: " + current : "";
 }
 
 function updateDownloadProgress(completed, total, totalBytes, expectedBytes, startedAt) {
@@ -1297,7 +1293,7 @@ async function downloadZipItems(title, items) {
   let browserDownloadSession = null;
   elements.downloadZipLabel.textContent = "Подготовка…";
   showDownloadCenter("Подготовка ZIP", suggestedName);
-  elements.downloadCenterSubtitle.textContent = items.length + " треков · загрузка продолжится при переключении альбомов";
+  elements.downloadCenterSubtitle.textContent = pluralTracks(items.length) + " · загрузка продолжится при переключении альбомов";
   elements.downloadProgress.hidden = false;
   elements.downloadProgressText.textContent = "Подготовка архива · " + items.length + " трек(ов)";
   elements.downloadProgressStats.textContent = "Ожидаемая скорость —";
@@ -1320,6 +1316,7 @@ async function downloadZipItems(title, items) {
         if (index >= items.length) return;
         const item = items[index];
         const trackName = item.track.title || item.track.fileName || "Трек";
+        downloadActiveTrackNames.delete(trackName);
         downloadActiveTrackNames.add(trackName);
         if (token === zipDownloadToken) updateDownloadCurrentList();
         try {
