@@ -42,13 +42,26 @@
 <div class="playlist-scrim" id="playlistScrim"></div><div class="playlist-ambient" id="playlistAmbient"></div>
 <section class="playlist-window" role="dialog" aria-modal="true" aria-label="Плейлист альбома">
 <div class="playlist-topline"><div class="playlist-breadcrumb">GITWAVE <span>/</span> PLAYLIST</div><div class="playlist-topline-actions"><button class="download-zip-btn" id="downloadZipBtn" type="button" title="Скачать через браузер и показать в списке загрузок"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg><span id="downloadZipLabel">Скачать ZIP</span></button><button class="close-playlist" id="closePlaylist" type="button" aria-label="Закрыть плейлист"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
-<div class="download-progress" id="downloadProgress" hidden><div class="download-progress-info"><span id="downloadProgressText">Подготовка загрузки…</span><span id="downloadProgressStats">0 МБ/с · осталось —</span></div><div class="download-progress-track"><i id="downloadProgressFill"></i></div></div>
+
 <div class="playlist-body">
 <aside class="playlist-aside"><div class="playlist-cover-shell"><img class="playlist-cover" id="playlistCover" alt="Обложка альбома"><div class="all-cover-mosaic playlist-cover-mosaic" id="playlistCoverMosaic" hidden></div><div class="playlist-cover-placeholder" id="playlistCoverFallback"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="32" r="15"/><circle cx="32" cy="32" r="5" fill="currentColor" stroke="none"/></svg></div></div><h2 class="playlist-album-title" id="playlistAlbumTitle">Альбом</h2><p class="playlist-album-meta" id="playlistAlbumMeta">0 треков</p><div class="playlist-actions"><button class="play-all-btn" id="playAllBtn" type="button" aria-label="Слушать"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5c0-.8.87-1.28 1.54-.85l10.2 6.5a1 1 0 0 1 0 1.7l-10.2 6.5A1 1 0 0 1 8 18.5v-13Z"/></svg><span>Слушать</span></button><button class="playlist-secondary" id="shuffleAlbumBtn" type="button">Перемешать</button></div></aside>
 <div class="playlist-right"><label class="playlist-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7.5"/><path d="m20 20-4-4"/></svg><input id="playlistSearch" type="search" placeholder="Найти трек в этом альбоме..." autocomplete="off" aria-label="Найти трек в этом альбоме"></label><div class="track-heading"><h3>Треки альбома</h3><span id="trackCount">0 TRACKS</span></div><div class="track-selection-toolbar"><button class="track-toolbar-btn" id="selectVisibleTracksBtn" type="button">Выбрать всё</button><span id="selectedTrackCount">0 выбрано</span><button class="track-toolbar-download" id="downloadSelectedBtn" type="button" disabled>ZIP выбранных</button></div><div class="track-list" id="trackList"></div></div>
 </div>
 </section>
 </div>
+<aside class="download-center" id="downloadCenter" hidden aria-live="polite">
+<div class="download-center-head">
+<div class="download-center-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></div>
+<div class="download-center-heading"><strong id="downloadCenterTitle">Загрузка архива</strong><span id="downloadCenterSubtitle">Подготовка файлов</span></div>
+<button class="download-center-action" id="downloadCenterCollapse" type="button" aria-label="Свернуть панель загрузки" aria-expanded="true">−</button>
+<button class="download-center-action download-center-cancel" id="downloadCancelBtn" type="button" aria-label="Отменить загрузку">×</button>
+</div>
+<div class="download-progress download-center-body" id="downloadProgress" hidden>
+<div class="download-progress-info"><span id="downloadProgressText">Подготовка загрузки…</span><span id="downloadProgressStats">0 МБ/с · осталось —</span></div>
+<div class="download-progress-track"><i id="downloadProgressFill"></i></div>
+<div class="download-current-list" id="downloadCurrentList" hidden></div>
+</div>
+</aside>
 <div class="player-dock player-idle">
 <canvas class="visualizer-canvas" id="visualizerCanvas" aria-hidden="true"></canvas>
 <div class="player-prompt" id="playerPrompt">Выбери альбом, чтобы начать прослушивание</div>
