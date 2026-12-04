@@ -109,6 +109,26 @@ jobs:
             const zipDownload = await zipDownloadPromise;
             await page.locator('#downloadCenter:not([hidden])').waitFor({ state: 'visible', timeout: 10000 });
             await page.waitForFunction(() => document.querySelector('#downloadProgressText')?.textContent.includes('треков'), null, { timeout: 15000 });
+            const trackCount = await page.locator('#trackList .track-row').count();
+            const lastTwoDigits = trackCount % 100;
+            const lastDigit = trackCount % 10;
+            const trackWord = lastTwoDigits >= 11 && lastTwoDigits <= 14 ? 'треков' : lastDigit === 1 ? 'трек' : lastDigit >= 2 && lastDigit <= 4 ? 'трека' : 'треков';
+            const subtitle = await page.locator('#downloadCenterSubtitle').textContent();
+            if (!subtitle.startsWith(trackCount + ' ' + trackWord)) throw new Error('Incorrect track count form: ' + subtitle);
+            const panelLayout = await page.locator('#downloadCenter').evaluate(element => {
+              const head = getComputedStyle(element.querySelector('.download-center-head'));
+              const body = getComputedStyle(element.querySelector('.download-center-body'));
+              const card = getComputedStyle(element);
+              const symbol = getComputedStyle(element.querySelector('.download-center-symbol'));
+              const ring = getComputedStyle(element.querySelector('.download-center-symbol'), '::after');
+              return { headDisplay: head.display, bodyPadding: body.padding, cardOverflow: card.overflow, symbolRadius: symbol.borderRadius, ringInset: ring.inset };
+            });
+            if (panelLayout.headDisplay !== 'grid' || panelLayout.bodyPadding !== '0px 18px 17px' || panelLayout.cardOverflow !== 'visible' || panelLayout.symbolRadius !== '50%' || panelLayout.ringInset !== '-4px') throw new Error('Download panel layout regression: ' + JSON.stringify(panelLayout));
+            const currentList = page.locator('#downloadCurrentList');
+            if (!(await currentList.isHidden())) {
+              const currentText = await currentList.textContent();
+              if (currentText.split(' · ').length > 1) throw new Error('Multiple active tracks are displayed: ' + currentText);
+            }
             const zipDownloadFailurePromise = zipDownload.failure();
             await page.locator('#closePlaylist').click();
             await page.locator('#albumGrid .album-card:not([data-album-id="__all_tracks__"])').nth(1).click();
