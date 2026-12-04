@@ -86,7 +86,7 @@ let browserDownloadServicePromise = null;
 
 function supportsServiceWorkerDownloadInterception() {
   if (window.__gitwaveForceBlobDownloads) return false;
-  return typeof window.NavigateEvent !== "undefined" && "downloadRequest" in window.NavigateEvent.prototype;
+  return "serviceWorker" in navigator && window.isSecureContext;
 }
 
 function initializeBrowserDownloadService() {
@@ -286,14 +286,13 @@ function createBrowserDownloadSession(fileName, mime) {
     navigator.serviceWorker.controller.postMessage({ type: "GITWAVE_REGISTER_DOWNLOAD", id }, [channel.port2]);
   } catch (error) {
     fail(error, false);
-    return session;
+    return null;
   }
   const url = new URL("./__gitwave_download__/" + id, location.href);
   url.searchParams.set("filename", fileName);
   url.searchParams.set("type", mime);
   const link = document.createElement("a");
   link.href = url.href;
-  link.download = fileName;
   link.style.display = "none";
   document.body.appendChild(link);
   link.click();
